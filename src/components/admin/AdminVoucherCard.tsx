@@ -1,6 +1,12 @@
 import type { AdminVoucher, WhatsAppStatus } from "../../types/voucher";
 import { formatCurrency } from "../../utils/voucher";
 
+const VOUCHER_STATUS_LABELS: Record<AdminVoucher["status"], string> = {
+  paid: "בתוקף",
+  redeemed: "מומש",
+  voided: "בוטל",
+};
+
 const WHATSAPP_STATUS_LABELS: Record<WhatsAppStatus, string> = {
   sending: "בשליחה",
   sent: "נשלח",
@@ -13,6 +19,7 @@ interface AdminVoucherCardProps {
   busy: boolean;
   onRedeem: (voucher: AdminVoucher) => void;
   onSendWhatsApp: (voucher: AdminVoucher) => void;
+  onVoid: (voucher: AdminVoucher) => void;
 }
 
 export default function AdminVoucherCard({
@@ -20,6 +27,7 @@ export default function AdminVoucherCard({
   busy,
   onRedeem,
   onSendWhatsApp,
+  onVoid,
 }: AdminVoucherCardProps) {
   const whatsappStatus = voucher.whatsapp?.status;
   return (
@@ -29,7 +37,7 @@ export default function AdminVoucherCard({
           {voucher.voucherCode}
         </strong>
         <span className={`voucher-status ${voucher.status}`}>
-          {voucher.status === "redeemed" ? "מומש" : "בתוקף"}
+          {VOUCHER_STATUS_LABELS[voucher.status]}
         </span>
       </div>
       <div className="admin-voucher-details">
@@ -46,6 +54,12 @@ export default function AdminVoucherCard({
           <span>
             מומש:{" "}
             {new Date(voucher.redeemedAt).toLocaleDateString("he-IL")}
+          </span>
+        )}
+        {voucher.voidedAt && (
+          <span>
+            בוטל:{" "}
+            {new Date(voucher.voidedAt).toLocaleDateString("he-IL")}
           </span>
         )}
         <span>
@@ -81,6 +95,16 @@ export default function AdminVoucherCard({
           disabled={busy}
         >
           מימוש שובר
+        </button>
+      )}
+      {voucher.status === "paid" && (
+        <button
+          type="button"
+          className="admin-voucher-void"
+          onClick={() => onVoid(voucher)}
+          disabled={busy}
+        >
+          ביטול שובר (לאחר החזר)
         </button>
       )}
     </article>

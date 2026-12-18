@@ -885,3 +885,176 @@
     padding: 52px 20px 24px;
   }
 }
+
+/* Voided vouchers */
+.voucher-status.voided {
+  background: var(--error-bg);
+  color: #b91c1c;
+}
+
+.admin-voucher-void {
+  display: block;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.admin-voucher-void:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Admin view switch (vouchers / log) */
+.admin-view-switch {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--primary-light);
+}
+
+.admin-view-switch button {
+  flex: 1;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-view-switch button.active {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(35, 58, 39, 0.15);
+}
+
+/* Admin log viewer */
+.admin-logs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.admin-logs-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.admin-logs-filters .admin-logs-search {
+  flex: 1;
+  min-width: 180px;
+}
+
+.admin-logs-filters select,
+.admin-logs-filters input {
+  padding: 9px 10px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 14px;
+}
+
+.admin-logs-refresh,
+.admin-logs-more {
+  padding: 9px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-logs-more {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.admin-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-log-entry {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+}
+
+.admin-log-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main);
+  font-size: 14px;
+}
+
+.admin-log-heading time {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.log-outcome {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.log-outcome.success {
+  background: #e8f3e9;
+  color: #31633b;
+}
+
+.log-outcome.failure {
+  background: var(--error-bg);
+  color: #b91c1c;
+}
+
+.admin-log-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.admin-log-details div {
+  display: flex;
+  gap: 4px;
+}
+
+.admin-log-details dt {
+  color: var(--text-muted);
+}
+
+.admin-log-details dd {
+  margin: 0;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
