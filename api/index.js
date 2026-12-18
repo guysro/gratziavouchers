@@ -23,8 +23,12 @@ import {
 } from "../server/voucherExpiry.js";
 import { createVoucherPdf } from "../server/voucherPdf.js";
 import {
+  applyWhatsAppStatuses,
+  isValidWhatsAppSignature,
   sendVoucherWhatsApp,
+  verifyWhatsAppWebhookChallenge,
   whatsappConfigured,
+  whatsappWebhookConfigured,
 } from "../server/whatsapp.js";
 
 const app = express();
@@ -109,6 +113,8 @@ const ADMIN_VOUCHER_PROJECTION = {
   redeemedAt: 1,
   voidedAt: 1,
   "whatsapp.status": 1,
+  "whatsapp.delivery": 1,
+  "whatsapp.deliveryError": 1,
 };
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDirectory = path.resolve(dirname, "..", "dist");
@@ -139,6 +145,7 @@ class PaymentProviderError extends Error {
 }
 
 const PAYPAL_WEBHOOK_PATH = "/api/webhooks/paypal";
+const WHATSAPP_WEBHOOK_PATH = "/api/webhooks/whatsapp";
 
 function createRateLimiter(name, windowMs, limit) {
   return rateLimit({
@@ -157,8 +164,9 @@ app.disable("x-powered-by");
 app.set("trust proxy", trustProxyHops);
 const parseSmallJson = express.json({ limit: "10kb" });
 app.use((request, response, next) =>
-  // PayPal webhook events can exceed 10kb; that route has its own parser.
-  request.path === PAYPAL_WEBHOOK_PATH
+  // Webhook routes have their own body parsers: PayPal events can exceed
+  // 10kb, and WhatsApp signatures are checked against the raw body.
+  request.path === PAYPAL_WEBHOOK_PATH || request.path === WHATSAPP_WEBHOOK_PATH
     ? next()
     : parseSmallJson(request, response, next),
 );
@@ -708,6 +716,52 @@ app.post(
         error: getErrorTag(error),
       });
       // Non-2xx makes PayPal retry the delivery later.
+      return response.sendStatus(500);
+    }
+  },
+);
+
+// Meta webhook verification handshake, done once when the callback URL is
+// saved in the Meta app dashboard.
+app.get(WHATSAPP_WEBHOOK_PATH, (request, response) => {
+  const challenge = verifyWhatsAppWebhookChallenge(request.query);
+  if (!challenge) return response.sendStatus(403);
+  return response.type("text/plain").send(challenge);
+});
+
+// Delivery status updates (sent / delivered / read / failed) for messages the
+// server sent. Signed by Meta with the app secret.
+app.post(
+  WHATSAPP_WEBHOOK_PATH,
+  express.raw({ type: "*/*", limit: "1mb" }),
+  async (request, response) => {
+    if (!whatsappWebhookConfigured) return response.sendStatus(503);
+    if (
+      !isValidWhatsAppSignature(request.body, request.get("x-hub-signature-256"))
+    ) {
+      await logEvent("whatsapp.webhook", "failure", {
+        reason: "invalid_signature",
+        ip: request.ip,
+      });
+      return response.sendStatus(401);
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(request.body.toString("utf8"));
+    } catch {
+      return response.sendStatus(400);
+    }
+
+    try {
+      await applyWhatsAppStatuses(vouchersCollection, payload);
+      return response.sendStatus(200);
+    } catch (error) {
+      await logEvent("whatsapp.webhook", "failure", {
+        reason: "processing_error",
+        error: getErrorTag(error),
+      });
+      // Non-2xx makes Meta retry the delivery later.
       return response.sendStatus(500);
     }
   },

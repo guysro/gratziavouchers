@@ -44,7 +44,15 @@ export interface AdminVoucher {
   redeemedAt?: string;
   voidedAt?: string;
   expiresAt?: string;
-  whatsapp?: { status: WhatsAppStatus };
+  whatsapp?: {
+    status: WhatsAppStatus;
+    delivery?: WhatsAppDelivery;
+    deliveryError?: string | null;
+  };
 }
 
+/** The server's send attempt. "sent" means Meta accepted the message. */
 export type WhatsAppStatus = "sending" | "sent" | "failed" | "retry";
+
+/** Meta's delivery report for an accepted message (from the status webhook). */
+export type WhatsAppDelivery = "sent" | "delivered" | "read" | "failed";
