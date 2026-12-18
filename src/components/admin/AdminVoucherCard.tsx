@@ -38,7 +38,16 @@ export default function AdminVoucherCard({
 
   return (
     <article className={`admin-voucher ${expanded ? "expanded" : ""}`}>
-      <div className="admin-voucher-summary">
+      {/* The whole row toggles. The button inside is the accessible control;
+          its click bubbles here, so it is handled once. */}
+      <div
+        className="admin-voucher-summary"
+        onClick={() => {
+          // Let people select and copy the code or name without toggling.
+          if (window.getSelection()?.toString()) return;
+          setExpanded((value) => !value);
+        }}
+      >
         <strong className="voucher-ticket-code" dir="ltr">
           {voucher.voucherCode}
         </strong>
@@ -56,13 +65,22 @@ export default function AdminVoucherCard({
           className="admin-voucher-toggle"
           aria-expanded={expanded}
           aria-controls={detailsId}
-          onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? "הסתרה ▴" : "פרטים ▾"}
+          {expanded ? "הסתרה" : "פרטים"}
+          <span className="admin-voucher-chevron" aria-hidden="true">
+            ▾
+          </span>
         </button>
       </div>
-      {expanded && (
-      <div id={detailsId} className="admin-voucher-body">
+      {/* Always rendered so the height can animate; inert while collapsed so
+          its buttons are not reachable by keyboard or screen readers. */}
+      <div
+        id={detailsId}
+        className="admin-voucher-collapse"
+        inert={!expanded}
+      >
+      <div className="admin-voucher-collapse-inner">
+      <div className="admin-voucher-body">
       <div className="admin-voucher-details">
         <span dir="ltr">{voucher.phone}</span>
         <span dir="ltr">{voucher.email}</span>
@@ -133,7 +151,8 @@ export default function AdminVoucherCard({
         </button>
       )}
       </div>
-      )}
+      </div>
+      </div>
     </article>
   );
 }
