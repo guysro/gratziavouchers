@@ -9,3 +9,14 @@ body {
   min-height: 100vh;
   background-color: #f5f6f2;
 }
+
+.site-footer {
+  padding: 16px;
+  color: #718074;
+  font-size: 13px;
+  text-align: center;
+}
+
+.site-footer p {
+  margin: 0;
+}
