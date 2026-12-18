@@ -398,7 +398,12 @@ describe("admin voucher list pagination", () => {
 
     const response = await listVouchers("dana").expect(200);
     expect(response.body).toMatchObject({ total: 1, totalPages: 1 });
-    expect(response.body.vouchers[0].name).toBe("Dana Cohen");
+    const [dana] = response.body.vouchers;
+    expect(dana.name).toBe("Dana Cohen");
+    // Expiry comes from the server's single rule: one year after creation.
+    const expectedExpiry = new Date(dana.createdAt);
+    expectedExpiry.setUTCFullYear(expectedExpiry.getUTCFullYear() + 1);
+    expect(dana.expiresAt).toBe(expectedExpiry.toISOString());
 
     await listVouchers("&page=0").expect(400);
     await listVouchers("&page=-1").expect(400);

@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import type { AdminVoucher, WhatsAppStatus } from "../../types/voucher";
 import { formatCurrency } from "../../utils/voucher";
 
@@ -30,36 +31,60 @@ export default function AdminVoucherCard({
   onVoid,
 }: AdminVoucherCardProps) {
   const whatsappStatus = voucher.whatsapp?.status;
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const formatDate = (value: string) =>
+    new Date(value).toLocaleDateString("he-IL");
+
   return (
-    <article className="admin-voucher">
-      <div className="admin-voucher-heading">
+    <article className={`admin-voucher ${expanded ? "expanded" : ""}`}>
+      <div className="admin-voucher-summary">
         <strong className="voucher-ticket-code" dir="ltr">
           {voucher.voucherCode}
         </strong>
+        <span className="admin-voucher-name">{voucher.name}</span>
         <span className={`voucher-status ${voucher.status}`}>
           {VOUCHER_STATUS_LABELS[voucher.status]}
         </span>
+        {voucher.status === "paid" && voucher.expiresAt && (
+          <span className="admin-voucher-expiry">
+            עד {formatDate(voucher.expiresAt)}
+          </span>
+        )}
+        <button
+          type="button"
+          className="admin-voucher-toggle"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "הסתרה ▴" : "פרטים ▾"}
+        </button>
       </div>
+      {expanded && (
+      <div id={detailsId} className="admin-voucher-body">
       <div className="admin-voucher-details">
-        <span>{voucher.name}</span>
         <span dir="ltr">{voucher.phone}</span>
         <span dir="ltr">{voucher.email}</span>
         <strong>{formatCurrency(voucher.amount)}</strong>
         {voucher.source === "admin" && <span>הונפק ללא תשלום</span>}
         <span>
           {voucher.source === "admin" ? "נוצר: " : "נרכש: "}
-          {new Date(voucher.createdAt).toLocaleDateString("he-IL")}
+          {formatDate(voucher.createdAt)}
         </span>
+        {voucher.expiresAt && (
+          <span>בתוקף עד: {formatDate(voucher.expiresAt)}</span>
+        )}
         {voucher.redeemedAt && (
           <span>
             מומש:{" "}
-            {new Date(voucher.redeemedAt).toLocaleDateString("he-IL")}
+            {formatDate(voucher.redeemedAt)}
           </span>
         )}
         {voucher.voidedAt && (
           <span>
             בוטל:{" "}
-            {new Date(voucher.voidedAt).toLocaleDateString("he-IL")}
+            {formatDate(voucher.voidedAt)}
           </span>
         )}
         <span>
@@ -106,6 +131,8 @@ export default function AdminVoucherCard({
         >
           ביטול שובר (לאחר החזר)
         </button>
+      )}
+      </div>
       )}
     </article>
   );

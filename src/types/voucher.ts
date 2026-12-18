@@ -43,6 +43,7 @@ export interface AdminVoucher {
   createdAt: string;
   redeemedAt?: string;
   voidedAt?: string;
+  expiresAt?: string;
   whatsapp?: { status: WhatsAppStatus };
 }
 

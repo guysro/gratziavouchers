@@ -18,6 +18,7 @@ import { logEvent, setEventLogCollection } from "../server/eventLog.js";
 import { MongoRateLimitStore } from "../server/mongoRateLimitStore.js";
 import {
   getPossiblyValidCreatedAfter,
+  getVoucherExpiry,
   isVoucherExpired,
 } from "../server/voucherExpiry.js";
 import { createVoucherPdf } from "../server/voucherPdf.js";
@@ -960,6 +961,7 @@ app.post("/api/admin/vouchers", requireAdmin, async (request, response) => {
         status: voucher.status,
         source: voucher.source,
         createdAt: voucher.createdAt,
+        expiresAt: getVoucherExpiry(voucher.createdAt),
         ...(whatsapp !== "skipped" && { whatsapp: { status: whatsapp } }),
       },
     });
@@ -1070,6 +1072,11 @@ app.get(
   (request, response) => sendVoucherPdf(request, response, false),
 );
 
+/** Adds the voucher's expiry date (from the single expiry rule) for the admin UI. */
+function withExpiry(voucher) {
+  return { ...voucher, expiresAt: getVoucherExpiry(voucher.createdAt) };
+}
+
 /** Parses a 1-based `page` query value; returns null when it is invalid. */
 function parsePage(value) {
   if (value === undefined || value === "") return 1;
@@ -1126,9 +1133,9 @@ app.get("/api/admin/vouchers", requireAdmin, async (request, response) => {
       // The query's date cutoff is one day loose (see voucherExpiry.js), so
       // the exact check runs here. The total can include a few vouchers that
       // expired within the last day.
-      vouchers: vouchers.filter(
-        (voucher) => !isVoucherExpired(voucher.createdAt, now),
-      ),
+      vouchers: vouchers
+        .filter((voucher) => !isVoucherExpired(voucher.createdAt, now))
+        .map(withExpiry),
       ...pageInfo(page, total),
     });
   } catch (error) {
@@ -1187,7 +1194,7 @@ app.patch(
         amount: voucher.amount,
         ip: request.ip,
       });
-      return response.json({ voucher });
+      return response.json({ voucher: withExpiry(voucher) });
     } catch (error) {
       await logEvent("admin.voucher.redeem", "failure", {
         voucherCode,
@@ -1249,7 +1256,7 @@ app.patch(
         amount: voucher.amount,
         ip: request.ip,
       });
-      return response.json({ voucher });
+      return response.json({ voucher: withExpiry(voucher) });
     } catch (error) {
       await logEvent("admin.voucher.void", "failure", {
         voucherCode,
