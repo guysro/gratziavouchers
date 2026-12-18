@@ -1196,10 +1196,16 @@
   color: #b91c1c;
 }
 
-.wa-status.retry,
-.wa-status.sending {
+.wa-status.pending {
   background: #fef6e7;
   color: #8a5a00;
+}
+
+.wa-status-detail {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .wa-status.none {

@@ -8,12 +8,41 @@ const VOUCHER_STATUS_LABELS: Record<AdminVoucher["status"], string> = {
   voided: "בוטל",
 };
 
-const WHATSAPP_STATUS_LABELS: Record<WhatsAppStatus, string> = {
-  sending: "בשליחה",
-  sent: "נשלח",
-  failed: "השליחה נכשלה",
-  retry: "השליחה נכשלה זמנית",
-};
+type WhatsAppTone = "sent" | "pending" | "failed" | "none";
+
+/**
+ * What the admin sees for WhatsApp. "Sent" is only shown once Meta confirms
+ * the message reached the customer; being accepted by Meta is not enough.
+ */
+function getWhatsAppDisplay(
+  whatsapp: AdminVoucher["whatsapp"],
+): { label: string; tone: WhatsAppTone; detail?: string } {
+  if (!whatsapp) return { label: "לא נשלח", tone: "none" };
+  const status: WhatsAppStatus = whatsapp.status;
+  if (status === "sending") return { label: "בשליחה", tone: "pending" };
+  if (status === "retry") {
+    return { label: "השליחה נכשלה זמנית", tone: "failed" };
+  }
+  if (status === "failed") return { label: "השליחה נכשלה", tone: "failed" };
+
+  switch (whatsapp.delivery) {
+    case "read":
+      return { label: "נמסר ונקרא", tone: "sent" };
+    case "delivered":
+      return { label: "נמסר ללקוח", tone: "sent" };
+    case "failed":
+      return {
+        label: "המסירה נכשלה",
+        tone: "failed",
+        detail: whatsapp.deliveryError
+          ? `קוד שגיאה מ-Meta: ${whatsapp.deliveryError}`
+          : undefined,
+      };
+    default:
+      // Accepted by Meta (or on its way) but not yet confirmed as delivered.
+      return { label: "ממתין לאישור מסירה", tone: "pending" };
+  }
+}
 
 interface AdminVoucherCardProps {
   voucher: AdminVoucher;
@@ -31,6 +60,7 @@ export default function AdminVoucherCard({
   onVoid,
 }: AdminVoucherCardProps) {
   const whatsappStatus = voucher.whatsapp?.status;
+  const whatsappDisplay = getWhatsAppDisplay(voucher.whatsapp);
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const formatDate = (value: string) =>
@@ -131,11 +161,15 @@ export default function AdminVoucherCard({
           <div>
             <dt>וואטסאפ</dt>
             <dd>
-              <span className={`wa-status ${whatsappStatus ?? "none"}`}>
-                {whatsappStatus
-                  ? WHATSAPP_STATUS_LABELS[whatsappStatus]
-                  : "לא נשלח"}
+              <span
+                className={`wa-status ${whatsappDisplay.tone}`}
+                title={whatsappDisplay.detail}
+              >
+                {whatsappDisplay.label}
               </span>
+              {whatsappDisplay.detail && (
+                <span className="wa-status-detail">{whatsappDisplay.detail}</span>
+              )}
             </dd>
           </div>
         </dl>

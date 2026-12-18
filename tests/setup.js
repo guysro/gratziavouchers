@@ -9,6 +9,8 @@ export const TEST_SECRETS = {
   paypalClientSecret: "test-paypal-client-secret",
   adminSessionSecret: "test-admin-session-secret-0123456789abcdefghij",
   adminPassword: "test-admin-password-1234567890",
+  whatsappAppSecret: "test-whatsapp-app-secret",
+  whatsappVerifyToken: "test-whatsapp-verify-token-123",
 };
 
 export const PURCHASE = {
@@ -48,6 +50,8 @@ export async function startTestApp() {
     WHATSAPP_ACCESS_TOKEN: "test-whatsapp-token",
     WHATSAPP_PHONE_NUMBER_ID: "1234567890",
     WHATSAPP_TEMPLATE_NAME: "voucher_delivery",
+    WHATSAPP_APP_SECRET: TEST_SECRETS.whatsappAppSecret,
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: TEST_SECRETS.whatsappVerifyToken,
   });
 
   const fakes = createFakeApis();

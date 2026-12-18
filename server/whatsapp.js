@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { logEvent } from "./eventLog.js";
 import { createVoucherPdf } from "./voucherPdf.js";
 
@@ -10,6 +11,12 @@ const templateLanguage = process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "he";
 const defaultCountryCode =
   process.env.WHATSAPP_DEFAULT_COUNTRY_CODE?.trim() || "972";
 const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || "v23.0";
+// Delivery status webhook (Meta app → Webhooks → WhatsApp → messages).
+const appSecret = process.env.WHATSAPP_APP_SECRET?.trim();
+const webhookVerifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim();
+export const whatsappWebhookConfigured = Boolean(
+  appSecret && webhookVerifyToken && webhookVerifyToken.length >= 16,
+);
 const REQUEST_TIMEOUT_MS = 10000;
 // A send stuck in "sending" this long (e.g. the function was killed) may be
 // claimed again.
@@ -154,6 +161,13 @@ export async function sendVoucherWhatsApp(
       },
       {
         $set: { "whatsapp.status": "sending", "whatsapp.updatedAt": now },
+        // A new send starts a new delivery: forget the previous one.
+        $unset: {
+          "whatsapp.delivery": "",
+          "whatsapp.deliveryRank": "",
+          "whatsapp.deliveryError": "",
+          "whatsapp.deliveryAt": "",
+        },
         $inc: { "whatsapp.attempts": 1 },
       },
       { returnDocument: "after" },
@@ -231,4 +245,107 @@ export async function sendVoucherWhatsApp(
       "whatsapp.error": errorTag,
     });
   }
+}
+
+/** Answers Meta's webhook verification handshake (GET with hub.* params). */
+export function verifyWhatsAppWebhookChallenge(query) {
+  if (!whatsappWebhookConfigured) return null;
+  const token = query["hub.verify_token"];
+  const challenge = query["hub.challenge"];
+  if (
+    query["hub.mode"] !== "subscribe" ||
+    typeof token !== "string" ||
+    typeof challenge !== "string" ||
+    !/^[\w-]{1,256}$/.test(challenge)
+  ) {
+    return null;
+  }
+  const supplied = Buffer.from(token);
+  const expected = Buffer.from(webhookVerifyToken);
+  return supplied.length === expected.length &&
+    timingSafeEqual(supplied, expected)
+    ? challenge
+    : null;
+}
+
+/** Checks Meta's X-Hub-Signature-256 header against the raw request body. */
+export function isValidWhatsAppSignature(rawBody, signatureHeader) {
+  if (!whatsappWebhookConfigured || !Buffer.isBuffer(rawBody)) return false;
+  const match =
+    typeof signatureHeader === "string" &&
+    signatureHeader.match(/^sha256=([a-f0-9]{64})$/i);
+  if (!match) return false;
+  const expected = createHmac("sha256", appSecret).update(rawBody).digest();
+  const supplied = Buffer.from(match[1], "hex");
+  return supplied.length === expected.length &&
+    timingSafeEqual(supplied, expected);
+}
+
+// Meta can deliver status events out of order; a status only replaces a less
+// advanced one. "failed" can replace "sent" but not "delivered" or "read".
+const DELIVERY_RANK = { sent: 10, failed: 15, delivered: 20, read: 30 };
+
+/**
+ * Applies delivery status events from a WhatsApp webhook payload to the
+ * vouchers whose message they describe. Unknown messages are ignored.
+ * Returns the number of vouchers updated.
+ */
+export async function applyWhatsAppStatuses(collection, payload) {
+  const statuses = (Array.isArray(payload?.entry) ? payload.entry : [])
+    .flatMap((entry) => (Array.isArray(entry?.changes) ? entry.changes : []))
+    .flatMap((change) =>
+      Array.isArray(change?.value?.statuses) ? change.value.statuses : [],
+    );
+
+  let updated = 0;
+  for (const event of statuses) {
+    const rank = DELIVERY_RANK[event?.status];
+    if (
+      !rank ||
+      typeof event.id !== "string" ||
+      event.id.length > 256
+    ) {
+      continue;
+    }
+    const firstError = Array.isArray(event.errors) ? event.errors[0] : null;
+    const deliveryError =
+      event.status === "failed" && firstError
+        ? String(firstError.code ?? "unknown").slice(0, 20)
+        : null;
+    const at = /^\d{1,12}$/.test(String(event.timestamp ?? ""))
+      ? new Date(Number(event.timestamp) * 1000)
+      : new Date();
+
+    const voucher = await collection.findOneAndUpdate(
+      {
+        "whatsapp.messageId": event.id,
+        $or: [
+          { "whatsapp.deliveryRank": { $exists: false } },
+          { "whatsapp.deliveryRank": { $lt: rank } },
+        ],
+      },
+      {
+        $set: {
+          "whatsapp.delivery": event.status,
+          "whatsapp.deliveryRank": rank,
+          "whatsapp.deliveryError": deliveryError,
+          "whatsapp.deliveryAt": at,
+        },
+      },
+      { projection: { voucherCode: 1 } },
+    );
+    if (!voucher) continue;
+    updated += 1;
+    await logEvent(
+      "whatsapp.delivery",
+      event.status === "failed" ? "failure" : "success",
+      {
+        voucherCode: voucher.voucherCode,
+        messageId: event.id,
+        result: event.status,
+        ...(deliveryError && { error: deliveryError }),
+      },
+    );
+  }
+  return updated;
 }

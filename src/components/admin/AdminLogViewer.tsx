@@ -33,6 +33,8 @@ const EVENT_LABELS: Record<string, string> = {
   "voucher.issue": "הנפקת שובר",
   "voucher.pdf.download": "הורדת שובר (לקוח)",
   "whatsapp.send": "שליחה בוואטסאפ",
+  "whatsapp.delivery": "מסירת וואטסאפ",
+  "whatsapp.webhook": "Webhook של וואטסאפ",
   "admin.login": "כניסת מנהל",
   "admin.logout": "יציאת מנהל",
   "admin.unauthorized": "גישה ללא התחברות",
