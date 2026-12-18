@@ -768,46 +768,10 @@
   color: #657064;
 }
 
-.admin-voucher-details {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
-  color: var(--text-main);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.admin-voucher-download {
-  display: inline-block;
-  margin-top: 16px;
-  color: var(--primary);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.admin-voucher-whatsapp {
-  margin-top: 16px;
-  margin-inline-start: 16px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--primary);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.admin-voucher-whatsapp:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+/* admin-voucher detail styles: see "Voucher details" below */
 
 .redeem-btn {
   width: 100%;
-  margin-top: 16px;
   padding: 11px 16px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -985,24 +949,6 @@
   color: #b91c1c;
 }
 
-.admin-voucher-void {
-  display: block;
-  margin-top: 12px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #b91c1c;
-  font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.admin-voucher-void:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* Admin view switch (vouchers / log) */
 .admin-view-switch {
   display: flex;
@@ -1159,4 +1105,175 @@
   margin: 0;
   color: var(--text-main);
   overflow-wrap: anywhere;
+}
+
+/* Voucher details (expanded card) */
+.admin-voucher-amount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.admin-voucher-amount {
+  color: var(--primary);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.admin-voucher-tag {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-voucher-notice {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-voucher-notice.redeemed {
+  background: #f0f1ec;
+  color: #4d574c;
+}
+
+.admin-voucher-notice.voided {
+  background: var(--error-bg);
+  color: #b91c1c;
+}
+
+.admin-voucher-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 14px 0 0;
+}
+
+.admin-voucher-fields dt {
+  margin-bottom: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.admin-voucher-fields dd {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.admin-voucher-fields a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-voucher-fields a:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.wa-status {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wa-status.sent {
+  background: #e8f3e9;
+  color: #31633b;
+}
+
+.wa-status.failed {
+  background: var(--error-bg);
+  color: #b91c1c;
+}
+
+.wa-status.retry,
+.wa-status.sending {
+  background: #fef6e7;
+  color: #8a5a00;
+}
+
+.wa-status.none {
+  background: #f0f1ec;
+  color: #657064;
+}
+
+.admin-voucher-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.admin-voucher-secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-voucher-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.admin-voucher-action:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.admin-voucher-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.admin-voucher-void {
+  justify-self: center;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-voucher-void:hover:not(:disabled) {
+  background: var(--error-bg);
+}
+
+.admin-voucher-void:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 480px) {
+  .admin-voucher-fields,
+  .admin-voucher-secondary-actions {
+    grid-template-columns: 1fr;
+  }
 }

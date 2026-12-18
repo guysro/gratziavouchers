@@ -81,75 +81,103 @@ export default function AdminVoucherCard({
       >
       <div className="admin-voucher-collapse-inner">
       <div className="admin-voucher-body">
-      <div className="admin-voucher-details">
-        <span dir="ltr">{voucher.phone}</span>
-        <span dir="ltr">{voucher.email}</span>
-        <strong>{formatCurrency(voucher.amount)}</strong>
-        {voucher.source === "admin" && <span>הונפק ללא תשלום</span>}
-        <span>
-          {voucher.source === "admin" ? "נוצר: " : "נרכש: "}
-          {formatDate(voucher.createdAt)}
-        </span>
-        {voucher.expiresAt && (
-          <span>בתוקף עד: {formatDate(voucher.expiresAt)}</span>
-        )}
-        {voucher.redeemedAt && (
-          <span>
-            מומש:{" "}
-            {formatDate(voucher.redeemedAt)}
+        <div className="admin-voucher-amount-row">
+          <span className="admin-voucher-amount">
+            {formatCurrency(voucher.amount)}
           </span>
+          {voucher.source === "admin" && (
+            <span className="admin-voucher-tag">הונפק ללא תשלום</span>
+          )}
+        </div>
+
+        {voucher.status === "redeemed" && voucher.redeemedAt && (
+          <p className="admin-voucher-notice redeemed">
+            השובר מומש ב-{formatDate(voucher.redeemedAt)}
+          </p>
         )}
-        {voucher.voidedAt && (
-          <span>
-            בוטל:{" "}
-            {formatDate(voucher.voidedAt)}
-          </span>
+        {voucher.status === "voided" && voucher.voidedAt && (
+          <p className="admin-voucher-notice voided">
+            השובר בוטל ב-{formatDate(voucher.voidedAt)} ואינו ניתן למימוש
+          </p>
         )}
-        <span>
-          וואטסאפ:{" "}
-          {whatsappStatus ? WHATSAPP_STATUS_LABELS[whatsappStatus] : "לא נשלח"}
-        </span>
-      </div>
-      {voucher.status === "paid" && (
-        <a
-          className="admin-voucher-download"
-          href={`/api/admin/vouchers/${encodeURIComponent(voucher.voucherCode)}/pdf`}
-        >
-          הורדת השובר
-        </a>
-      )}
-      {voucher.status === "paid" && (
-        <button
-          type="button"
-          className="admin-voucher-whatsapp"
-          onClick={() => onSendWhatsApp(voucher)}
-          disabled={busy || whatsappStatus === "sending"}
-        >
-          {whatsappStatus === "sent"
-            ? "שליחה חוזרת בוואטסאפ"
-            : "שליחה בוואטסאפ"}
-        </button>
-      )}
-      {voucher.status === "paid" && (
-        <button
-          type="button"
-          className="redeem-btn"
-          onClick={() => onRedeem(voucher)}
-          disabled={busy}
-        >
-          מימוש שובר
-        </button>
-      )}
-      {voucher.status === "paid" && (
-        <button
-          type="button"
-          className="admin-voucher-void"
-          onClick={() => onVoid(voucher)}
-          disabled={busy}
-        >
-          ביטול שובר (לאחר החזר)
-        </button>
-      )}
+
+        <dl className="admin-voucher-fields">
+          <div>
+            <dt>טלפון</dt>
+            <dd>
+              <a href={`tel:${voucher.phone.replace(/[^\d+]/g, "")}`} dir="ltr">
+                {voucher.phone}
+              </a>
+            </dd>
+          </div>
+          <div>
+            <dt>אימייל</dt>
+            <dd>
+              <a href={`mailto:${voucher.email}`} dir="ltr">
+                {voucher.email}
+              </a>
+            </dd>
+          </div>
+          <div>
+            <dt>{voucher.source === "admin" ? "נוצר" : "נרכש"}</dt>
+            <dd>{formatDate(voucher.createdAt)}</dd>
+          </div>
+          {voucher.expiresAt && (
+            <div>
+              <dt>בתוקף עד</dt>
+              <dd>{formatDate(voucher.expiresAt)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>וואטסאפ</dt>
+            <dd>
+              <span className={`wa-status ${whatsappStatus ?? "none"}`}>
+                {whatsappStatus
+                  ? WHATSAPP_STATUS_LABELS[whatsappStatus]
+                  : "לא נשלח"}
+              </span>
+            </dd>
+          </div>
+        </dl>
+
+        {voucher.status === "paid" && (
+          <div className="admin-voucher-actions">
+            <button
+              type="button"
+              className="redeem-btn"
+              onClick={() => onRedeem(voucher)}
+              disabled={busy}
+            >
+              מימוש שובר
+            </button>
+            <div className="admin-voucher-secondary-actions">
+              <a
+                className="admin-voucher-action"
+                href={`/api/admin/vouchers/${encodeURIComponent(voucher.voucherCode)}/pdf`}
+              >
+                הורדת PDF
+              </a>
+              <button
+                type="button"
+                className="admin-voucher-action"
+                onClick={() => onSendWhatsApp(voucher)}
+                disabled={busy || whatsappStatus === "sending"}
+              >
+                {whatsappStatus === "sent"
+                  ? "שליחה חוזרת בוואטסאפ"
+                  : "שליחה בוואטסאפ"}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="admin-voucher-void"
+              onClick={() => onVoid(voucher)}
+              disabled={busy}
+            >
+              ביטול שובר לאחר החזר כספי
+            </button>
+          </div>
+        )}
       </div>
       </div>
       </div>
