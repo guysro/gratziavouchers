@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import AdminVoucherCard from "../components/admin/AdminVoucherCard";
 import AdminLogViewer from "../components/admin/AdminLogViewer";
+import AdminPagination from "../components/admin/AdminPagination";
 import RedeemConfirmationDialog from "../components/admin/RedeemConfirmationDialog";
 import FormField from "../components/forms/FormField";
 import VoucherAmountField from "../components/forms/VoucherAmountField";
@@ -88,6 +89,8 @@ export default function AdminPage() {
   });
   const [newVoucherErrors, setNewVoucherErrors] = useState<FormErrors>({});
   const [view, setView] = useState<"vouchers" | "logs">("vouchers");
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState({ total: 0, totalPages: 1 });
   const [voucherToVoid, setVoucherToVoid] = useState<AdminVoucher | null>(
     null,
   );
@@ -127,7 +130,7 @@ export default function AdminPage() {
       setMessage("");
       try {
         const response = await fetch(
-          `/api/admin/vouchers?q=${encodeURIComponent(query)}`,
+          `/api/admin/vouchers?q=${encodeURIComponent(query)}&page=${page}`,
           { signal: controller.signal },
         );
         if (response.status === 401) {
@@ -138,9 +141,17 @@ export default function AdminPage() {
         if (!response.ok) throw new Error("Search failed");
         const result = (await response.json()) as {
           vouchers: AdminVoucher[];
+          total: number;
+          totalPages: number;
         };
         if (controller.signal.aborted) return;
+        // The list shrank (e.g. vouchers expired) below the current page.
+        if (result.vouchers.length === 0 && page > result.totalPages) {
+          setPage(result.totalPages);
+          return;
+        }
         setVouchers(result.vouchers);
+        setPageInfo({ total: result.total, totalPages: result.totalPages });
         if (result.vouchers.length === 0) {
           setMessage("לא נמצאו שוברים מתאימים.");
         }
@@ -157,7 +168,7 @@ export default function AdminPage() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [authenticated, search, searchRefresh]);
+  }, [authenticated, search, searchRefresh, page]);
 
   useEffect(() => {
     const dialog = createVoucherDialogRef.current;
@@ -374,6 +385,7 @@ export default function AdminPage() {
       setNewVoucher({ name: "", phone: "", email: "", amount: "" });
       setNewVoucherErrors({});
       setSearching(true);
+      setPage(1);
       setSearchRefresh((refresh) => refresh + 1);
       setMessage("");
       setCreateVoucherMessage(
@@ -672,6 +684,7 @@ export default function AdminPage() {
                   onChange={(event) => {
                     const value = event.target.value;
                     setSearch(value);
+                    setPage(1);
                     setVouchers([]);
                     setSearching(true);
                     setMessage("");
@@ -718,6 +731,18 @@ export default function AdminPage() {
                     />
                   ))}
                 </div>
+              )}
+              {vouchers.length > 0 && (
+                <AdminPagination
+                  page={page}
+                  totalPages={pageInfo.totalPages}
+                  total={pageInfo.total}
+                  disabled={searching}
+                  onChange={(nextPage) => {
+                    setPage(nextPage);
+                    setSearching(true);
+                  }}
+                />
               )}
               </>
               )}

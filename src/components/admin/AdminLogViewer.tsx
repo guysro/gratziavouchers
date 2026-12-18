@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatCurrency } from "../../utils/voucher";
+import AdminPagination from "./AdminPagination";
 
 interface LogEntry {
   id: string;
@@ -11,7 +12,9 @@ interface LogEntry {
 
 interface LogPage {
   logs: LogEntry[];
-  nextBefore: string | null;
+  page: number;
+  total: number;
+  totalPages: number;
 }
 
 const CATEGORIES = [
@@ -79,17 +82,14 @@ export default function AdminLogViewer({ onUnauthorized }: AdminLogViewerProps) 
   const [outcome, setOutcome] = useState("");
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
-  // The result of the last completed first-page request, tagged with the
-  // filters it was made for. "Loading" is derived by comparing that tag with
-  // the current filters, so no state is set synchronously inside an effect.
-  const [result, setResult] = useState<{
-    key: string;
-    logs: LogEntry[];
-    nextBefore: string | null;
-    error: string;
-  } | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  // The last completed request, tagged with the filters and page it was made
+  // for. "Loading" is derived by comparing that tag with the current request,
+  // so no state is set synchronously inside an effect.
+  const [result, setResult] = useState<
+    (LogPage & { key: string; error: string }) | null
+  >(null);
 
   // Keep the latest callback without making it a fetch dependency: the parent
   // passes a new function on every render.
@@ -98,78 +98,59 @@ export default function AdminLogViewer({ onUnauthorized }: AdminLogViewerProps) 
     onUnauthorizedRef.current = onUnauthorized;
   }, [onUnauthorized]);
 
-  // Debounce the search box so typing does not send a request per key.
+  // Debounce the search box so typing does not send a request per key. A new
+  // search starts again from the first page.
   useEffect(() => {
-    const timeout = window.setTimeout(() => setAppliedQuery(query.trim()), 300);
+    const timeout = window.setTimeout(() => {
+      setAppliedQuery(query.trim());
+      setPage(1);
+    }, 300);
     return () => window.clearTimeout(timeout);
   }, [query]);
 
-  const requestKey = JSON.stringify([category, outcome, appliedQuery, refresh]);
-
-  const fetchPage = useCallback(
-    async (before: string | null, signal?: AbortSignal) => {
-      const params = new URLSearchParams();
-      if (category) params.set("category", category);
-      if (outcome) params.set("outcome", outcome);
-      if (appliedQuery) params.set("q", appliedQuery);
-      if (before) params.set("before", before);
-      const response = await fetch(`/api/admin/logs?${params}`, { signal });
-      if (response.status === 401) {
-        onUnauthorizedRef.current();
-        return null;
-      }
-      if (!response.ok) throw new Error("Log request failed");
-      return (await response.json()) as LogPage;
-    },
-    [category, outcome, appliedQuery],
-  );
+  const requestKey = JSON.stringify([
+    category,
+    outcome,
+    appliedQuery,
+    page,
+    refresh,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPage(null, controller.signal)
-      .then((page) => {
-        if (!page || controller.signal.aborted) return;
-        setResult({ key: requestKey, ...page, error: "" });
+    const params = new URLSearchParams({ page: String(page) });
+    if (category) params.set("category", category);
+    if (outcome) params.set("outcome", outcome);
+    if (appliedQuery) params.set("q", appliedQuery);
+
+    fetch(`/api/admin/logs?${params}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 401) {
+          onUnauthorizedRef.current();
+          return;
+        }
+        if (!response.ok) throw new Error("Log request failed");
+        const data = (await response.json()) as LogPage;
+        if (controller.signal.aborted) return;
+        setResult({ key: requestKey, ...data, error: "" });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setResult({
           key: requestKey,
           logs: [],
-          nextBefore: null,
+          page,
+          total: 0,
+          totalPages: 1,
           error: "לא ניתן לטעון את היומן כרגע.",
         });
       });
     return () => controller.abort();
-  }, [fetchPage, requestKey]);
+  }, [category, outcome, appliedQuery, page, requestKey]);
 
   const logs = result?.logs ?? [];
-  const nextBefore = result?.nextBefore ?? null;
   const error = result?.error ?? "";
-  const loading = result?.key !== requestKey || loadingMore;
-
-  const loadMore = async () => {
-    if (!nextBefore || !result) return;
-    setLoadingMore(true);
-    try {
-      const page = await fetchPage(nextBefore);
-      if (!page) return;
-      setResult((current) =>
-        current && {
-          ...current,
-          logs: [...current.logs, ...page.logs],
-          nextBefore: page.nextBefore,
-          error: "",
-        },
-      );
-    } catch {
-      setResult((current) =>
-        current && { ...current, error: "לא ניתן לטעון רשומות נוספות כרגע." },
-      );
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  const loading = result?.key !== requestKey;
 
   return (
     <div className="admin-logs">
@@ -178,7 +159,10 @@ export default function AdminLogViewer({ onUnauthorized }: AdminLogViewerProps) 
           <span>קטגוריה</span>
           <select
             value={category}
-            onChange={(event) => setCategory(event.target.value)}
+            onChange={(event) => {
+              setCategory(event.target.value);
+              setPage(1);
+            }}
           >
             {CATEGORIES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -191,7 +175,10 @@ export default function AdminLogViewer({ onUnauthorized }: AdminLogViewerProps) 
           <span>תוצאה</span>
           <select
             value={outcome}
-            onChange={(event) => setOutcome(event.target.value)}
+            onChange={(event) => {
+              setOutcome(event.target.value);
+              setPage(1);
+            }}
           >
             <option value="">הכל</option>
             <option value="success">הצלחה</option>
@@ -269,14 +256,14 @@ export default function AdminLogViewer({ onUnauthorized }: AdminLogViewerProps) 
           טוענים...
         </p>
       )}
-      {nextBefore && !loading && (
-        <button
-          type="button"
-          className="admin-logs-more"
-          onClick={() => void loadMore()}
-        >
-          טען עוד
-        </button>
+      {result && (
+        <AdminPagination
+          page={page}
+          totalPages={result.totalPages}
+          total={result.total}
+          disabled={loading}
+          onChange={setPage}
+        />
       )}
     </div>
   );

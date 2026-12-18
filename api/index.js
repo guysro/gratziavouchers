@@ -90,7 +90,8 @@ const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 // How long order details are kept so a PayPal webhook can still issue the
 // voucher if the buyer's browser never completed the capture.
 const PENDING_ORDER_TTL_SECONDS = 7 * 24 * 60 * 60;
-const ADMIN_SEARCH_LIMIT = 50;
+const ADMIN_PAGE_SIZE = 20;
+const ADMIN_MAX_PAGE = 10000;
 const VOUCHER_CODE_PATTERN =
   /^GRZ-(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})$/;
 const ADMIN_VOUCHER_PROJECTION = {
@@ -1069,6 +1070,23 @@ app.get(
   (request, response) => sendVoucherPdf(request, response, false),
 );
 
+/** Parses a 1-based `page` query value; returns null when it is invalid. */
+function parsePage(value) {
+  if (value === undefined || value === "") return 1;
+  if (typeof value !== "string" || !/^\d{1,5}$/.test(value)) return null;
+  const page = Number(value);
+  return page >= 1 && page <= ADMIN_MAX_PAGE ? page : null;
+}
+
+function pageInfo(page, total) {
+  return {
+    page,
+    pageSize: ADMIN_PAGE_SIZE,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE)),
+  };
+}
+
 app.get("/api/admin/vouchers", requireAdmin, async (request, response) => {
   const search =
     typeof request.query.q === "string" ? request.query.q.trim() : "";
@@ -1088,17 +1106,30 @@ app.get("/api/admin/vouchers", requireAdmin, async (request, response) => {
     ];
   }
 
+  const page = parsePage(request.query.page);
+  if (page === null) {
+    return response.status(400).json({ error: "מספר העמוד אינו תקין." });
+  }
+
   try {
-    const vouchers = await vouchersCollection
-      .find(filter, { projection: ADMIN_VOUCHER_PROJECTION })
-      .sort({ createdAt: -1 })
-      .limit(ADMIN_SEARCH_LIMIT)
-      .toArray();
+    const [vouchers, total] = await Promise.all([
+      vouchersCollection
+        .find(filter, { projection: ADMIN_VOUCHER_PROJECTION })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * ADMIN_PAGE_SIZE)
+        .limit(ADMIN_PAGE_SIZE)
+        .toArray(),
+      vouchersCollection.countDocuments(filter),
+    ]);
 
     return response.json({
+      // The query's date cutoff is one day loose (see voucherExpiry.js), so
+      // the exact check runs here. The total can include a few vouchers that
+      // expired within the last day.
       vouchers: vouchers.filter(
         (voucher) => !isVoucherExpired(voucher.createdAt, now),
       ),
+      ...pageInfo(page, total),
     });
   } catch (error) {
     // Successful searches are not logged: they run on every keystroke and
@@ -1232,10 +1263,9 @@ app.patch(
 );
 
 const LOG_CATEGORIES = new Set(["paypal", "voucher", "whatsapp", "admin", "server"]);
-const LOG_PAGE_SIZE = 50;
 
 app.get("/api/admin/logs", requireAdmin, async (request, response) => {
-  const { category, outcome, q, before } = request.query;
+  const { category, outcome, q } = request.query;
   const filter = {};
 
   if (category !== undefined && category !== "") {
@@ -1258,26 +1288,26 @@ app.get("/api/admin/logs", requireAdmin, async (request, response) => {
     const term = q.trim();
     filter.$or = [{ voucherCode: term.toUpperCase() }, { orderId: term }];
   }
-  if (before !== undefined && before !== "") {
-    const beforeDate = typeof before === "string" ? new Date(before) : null;
-    if (!beforeDate || Number.isNaN(beforeDate.getTime())) {
-      return response.status(400).json({ error: "סינון לא תקין." });
-    }
-    filter.at = { $lt: beforeDate };
+  const page = parsePage(request.query.page);
+  if (page === null) {
+    return response.status(400).json({ error: "מספר העמוד אינו תקין." });
   }
 
   try {
-    const logs = await logsCollection
-      .find(filter)
-      .sort({ at: -1 })
-      .limit(LOG_PAGE_SIZE)
-      .toArray();
+    const [logs, total] = await Promise.all([
+      logsCollection
+        .find(filter)
+        // _id breaks ties between events logged in the same millisecond, so
+        // pages never overlap or skip entries.
+        .sort({ at: -1, _id: -1 })
+        .skip((page - 1) * ADMIN_PAGE_SIZE)
+        .limit(ADMIN_PAGE_SIZE)
+        .toArray(),
+      logsCollection.countDocuments(filter),
+    ]);
     return response.json({
       logs: logs.map(({ _id, ...entry }) => ({ id: String(_id), ...entry })),
-      nextBefore:
-        logs.length === LOG_PAGE_SIZE
-          ? logs[logs.length - 1].at.toISOString()
-          : null,
+      ...pageInfo(page, total),
     });
   } catch (error) {
     console.error("Admin log query failed.", error?.name ?? "Error");

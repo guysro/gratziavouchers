@@ -971,7 +971,7 @@
 }
 
 .admin-logs-refresh,
-.admin-logs-more {
+.admin-pagination button {
   padding: 9px 14px;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
@@ -982,10 +982,19 @@
   cursor: pointer;
 }
 
-.admin-logs-more {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.admin-pagination button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .admin-log-list {

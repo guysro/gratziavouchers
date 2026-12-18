@@ -290,7 +290,7 @@ describe("admin log viewer", () => {
       orderId: "ORDER-2",
     });
     expect(response.body.logs[0]).not.toHaveProperty("_id");
-    expect(response.body.nextBefore).toBeNull();
+    expect(response.body).toMatchObject({ page: 1, total: 4, totalPages: 1 });
   });
 
   it("filters by category, outcome and voucher code or order ID", async () => {
@@ -313,32 +313,94 @@ describe("admin log viewer", () => {
     expect(byOrder.body.logs).toHaveLength(1);
   });
 
-  it("pages with the before cursor", async () => {
+  it("pages through logs 20 at a time without overlap", async () => {
+    // 50 more entries, all in the same millisecond to exercise tie-breaking.
+    const sameTime = new Date(Date.now() - 10 * minute);
     await collections.logs.insertMany(
-      Array.from({ length: 50 }, (_, i) => ({
-        at: new Date(Date.now() - (10 + i) * minute),
+      Array.from({ length: 50 }, () => ({
+        at: sameTime,
         event: "admin.login",
         outcome: "success",
       })),
     );
 
-    const first = await getLogs().expect(200);
-    expect(first.body.logs).toHaveLength(50);
-    expect(first.body.nextBefore).toEqual(expect.any(String));
+    const pages = [];
+    for (const page of [1, 2, 3]) {
+      const response = await getLogs(`?page=${page}`).expect(200);
+      expect(response.body).toMatchObject({
+        page,
+        pageSize: 20,
+        total: 54,
+        totalPages: 3,
+      });
+      pages.push(response.body.logs);
+    }
+    expect(pages.map((logs) => logs.length)).toEqual([20, 20, 14]);
+    const ids = pages.flat().map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(54);
 
-    const second = await getLogs(
-      `?before=${encodeURIComponent(first.body.nextBefore)}`,
-    ).expect(200);
-    expect(second.body.logs).toHaveLength(4);
-    expect(second.body.nextBefore).toBeNull();
-    const firstIds = new Set(first.body.logs.map((entry) => entry.id));
-    expect(second.body.logs.some((entry) => firstIds.has(entry.id))).toBe(false);
+    const beyond = await getLogs("?page=4").expect(200);
+    expect(beyond.body.logs).toHaveLength(0);
   });
 
   it("rejects invalid filters", async () => {
     await getLogs("?category=secrets").expect(400);
     await getLogs("?outcome=maybe").expect(400);
-    await getLogs("?before=not-a-date").expect(400);
+    await getLogs("?page=0").expect(400);
+    await getLogs("?page=abc").expect(400);
     await getLogs(`?q=${"x".repeat(200)}`).expect(400);
+  });
+});
+
+describe("admin voucher list pagination", () => {
+  function listVouchers(query = "") {
+    return call(app, "get", `/api/admin/vouchers?q=${query}`).set(
+      "Cookie",
+      adminCookie,
+    );
+  }
+
+  it("returns 20 vouchers per page, newest first, with totals", async () => {
+    const base = Date.now();
+    for (let i = 0; i < 45; i += 1) {
+      await insertVoucher(collections, {
+        createdAt: new Date(base - i * 60 * 1000),
+      });
+    }
+
+    const first = await listVouchers("&page=1").expect(200);
+    expect(first.body).toMatchObject({
+      page: 1,
+      pageSize: 20,
+      total: 45,
+      totalPages: 3,
+    });
+    expect(first.body.vouchers).toHaveLength(20);
+    const times = first.body.vouchers.map((voucher) =>
+      new Date(voucher.createdAt).getTime(),
+    );
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+
+    const last = await listVouchers("&page=3").expect(200);
+    expect(last.body.vouchers).toHaveLength(5);
+
+    const codes = new Set();
+    for (const page of [1, 2, 3]) {
+      const response = await listVouchers(`&page=${page}`).expect(200);
+      for (const voucher of response.body.vouchers) codes.add(voucher.voucherCode);
+    }
+    expect(codes.size).toBe(45);
+  });
+
+  it("counts only search matches and rejects invalid pages", async () => {
+    await insertVoucher(collections, { name: "Dana Cohen" });
+    await insertVoucher(collections, { name: "Avi Levi" });
+
+    const response = await listVouchers("dana").expect(200);
+    expect(response.body).toMatchObject({ total: 1, totalPages: 1 });
+    expect(response.body.vouchers[0].name).toBe("Dana Cohen");
+
+    await listVouchers("&page=0").expect(400);
+    await listVouchers("&page=-1").expect(400);
   });
 });
