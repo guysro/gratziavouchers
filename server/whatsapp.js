@@ -85,12 +85,10 @@ async function uploadPdf(pdfBytes, filename) {
   return data.id;
 }
 
-async function sendTemplate(to, mediaId, filename, voucher) {
-  // Template text parameters may not contain newlines or long runs of spaces.
-  const text = (value) => ({
-    type: "text",
-    text: String(value).replace(/\s+/g, " ").trim(),
-  });
+// The approved template has a Document header and fixed body text with no
+// variables, so only the header parameter is sent. Meta rejects a message
+// whose parameters do not match the template exactly (error 132000).
+async function sendTemplate(to, mediaId, filename) {
   const data = await graphRequest("messages", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -107,10 +105,6 @@ async function sendTemplate(to, mediaId, filename, voucher) {
             parameters: [
               { type: "document", document: { id: mediaId, filename } },
             ],
-          },
-          {
-            type: "body",
-            parameters: [text(voucher.name), text(voucher.voucherCode)],
           },
         ],
       },
@@ -207,7 +201,7 @@ export async function sendVoucherWhatsApp(
     const filename = `voucher-${voucher.voucherCode}.pdf`;
     const pdf = await createVoucherPdf(voucher);
     const mediaId = await uploadPdf(pdf, filename);
-    const messageId = await sendTemplate(to, mediaId, filename, voucher);
+    const messageId = await sendTemplate(to, mediaId, filename);
     await logEvent("whatsapp.send", "success", {
       voucherCode,
       trigger,

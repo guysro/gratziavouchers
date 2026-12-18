@@ -39,9 +39,11 @@ Setup in Meta Business Manager / the Meta developer app:
 
 1. Create a **System User** with access to the WhatsApp Business Account, and generate a permanent token with `whatsapp_business_messaging` permission. Set it as `WHATSAPP_ACCESS_TOKEN`.
 2. Copy the business number's **Phone number ID** (not the phone number itself) into `WHATSAPP_PHONE_NUMBER_ID`.
-3. Create and get approval for a **message template** (category Utility) named as in `WHATSAPP_TEMPLATE_NAME`, in language `WHATSAPP_TEMPLATE_LANGUAGE`, with:
-   - Header: **Document**
-   - Body with exactly two variables: `{{1}}` = customer name, `{{2}}` = voucher code. For example: `שלום {{1}}, תודה על הרכישה! מצורף שובר המתנה שלך, קוד: {{2}}`
+3. Create and get approval for a **message template** named as in `WHATSAPP_TEMPLATE_NAME`, in language `WHATSAPP_TEMPLATE_LANGUAGE`, with:
+   - Header: **Document** (the server attaches the voucher PDF here)
+   - Body: fixed text with **no variables**, e.g. `כיף שבחרתם גרציא. נתראה🤍`. The voucher code is printed on the PDF.
+
+   The server sends only the document header parameter. Meta rejects messages whose parameters don't match the template exactly, so a template with body variables (`{{1}}`) would need a matching code change. The current production template is `voucher_delivery_util` (`he`).
 
 Phone numbers starting with `0` get `WHATSAPP_DEFAULT_COUNTRY_CODE` (default `972`); numbers starting with `+` or `00` are used as-is.
 
