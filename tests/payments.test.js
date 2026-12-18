@@ -79,7 +79,24 @@ describe("checkout", () => {
     expect(await collections.pendingOrders.countDocuments()).toBe(0);
 
     expect(fakes.whatsapp.sentMessages).toHaveLength(1);
-    expect(fakes.whatsapp.sentMessages[0].to).toBe("972501234567");
+    const message = fakes.whatsapp.sentMessages[0];
+    expect(message.to).toBe("972501234567");
+    // Must match the approved template: a document header and no body
+    // variables, or Meta rejects the message.
+    expect(message.template.components).toEqual([
+      {
+        type: "header",
+        parameters: [
+          {
+            type: "document",
+            document: {
+              id: expect.any(String),
+              filename: `voucher-${response.body.voucher.voucherCode}.pdf`,
+            },
+          },
+        ],
+      },
+    ]);
   });
 
   it("rejects invalid amounts when creating an order", async () => {
