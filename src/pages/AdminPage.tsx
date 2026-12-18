@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import AdminVoucherCard from "../components/admin/AdminVoucherCard";
+import AdminLogViewer from "../components/admin/AdminLogViewer";
+import AdminPagination from "../components/admin/AdminPagination";
 import RedeemConfirmationDialog from "../components/admin/RedeemConfirmationDialog";
 import FormField from "../components/forms/FormField";
 import VoucherAmountField from "../components/forms/VoucherAmountField";
@@ -86,6 +88,12 @@ export default function AdminPage() {
     amount: "",
   });
   const [newVoucherErrors, setNewVoucherErrors] = useState<FormErrors>({});
+  const [view, setView] = useState<"vouchers" | "logs">("vouchers");
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState({ total: 0, totalPages: 1 });
+  const [voucherToVoid, setVoucherToVoid] = useState<AdminVoucher | null>(
+    null,
+  );
   const [voucherToRedeem, setVoucherToRedeem] =
     useState<AdminVoucher | null>(null);
   const createVoucherDialogRef = useRef<HTMLDialogElement>(null);
@@ -122,7 +130,7 @@ export default function AdminPage() {
       setMessage("");
       try {
         const response = await fetch(
-          `/api/admin/vouchers?q=${encodeURIComponent(query)}`,
+          `/api/admin/vouchers?q=${encodeURIComponent(query)}&page=${page}`,
           { signal: controller.signal },
         );
         if (response.status === 401) {
@@ -133,9 +141,17 @@ export default function AdminPage() {
         if (!response.ok) throw new Error("Search failed");
         const result = (await response.json()) as {
           vouchers: AdminVoucher[];
+          total: number;
+          totalPages: number;
         };
         if (controller.signal.aborted) return;
+        // The list shrank (e.g. vouchers expired) below the current page.
+        if (result.vouchers.length === 0 && page > result.totalPages) {
+          setPage(result.totalPages);
+          return;
+        }
         setVouchers(result.vouchers);
+        setPageInfo({ total: result.total, totalPages: result.totalPages });
         if (result.vouchers.length === 0) {
           setMessage("לא נמצאו שוברים מתאימים.");
         }
@@ -152,7 +168,7 @@ export default function AdminPage() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [authenticated, search, searchRefresh]);
+  }, [authenticated, search, searchRefresh, page]);
 
   useEffect(() => {
     const dialog = createVoucherDialogRef.current;
@@ -207,12 +223,17 @@ export default function AdminPage() {
         return;
       }
       if (response.status === 409) {
-        setMessage("השובר כבר מומש.");
+        // Already redeemed or voided elsewhere: show the server's reason and
+        // update the card to the status the server reports.
+        const result = (await response.json().catch(() => null)) as {
+          error?: string;
+          status?: AdminVoucher["status"];
+        } | null;
+        const status = result?.status ?? "redeemed";
+        setMessage(result?.error ?? "השובר כבר מומש.");
         setVouchers((current) =>
           current.map((voucher) =>
-            voucher.voucherCode === voucherCode
-              ? { ...voucher, status: "redeemed" }
-              : voucher,
+            voucher.voucherCode === voucherCode ? { ...voucher, status } : voucher,
           ),
         );
         return;
@@ -235,6 +256,52 @@ export default function AdminPage() {
       setMessage("השובר מומש בהצלחה.");
     } catch {
       setMessage("לא ניתן לממש את השובר כרגע.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVoid = async (voucherCode: string) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/admin/vouchers/${encodeURIComponent(voucherCode)}/void`,
+        { method: "PATCH" },
+      );
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setMessage("פג תוקף ההתחברות. יש להתחבר מחדש.");
+        return;
+      }
+      const result = (await response.json().catch(() => null)) as {
+        voucher?: AdminVoucher;
+        error?: string;
+        status?: AdminVoucher["status"];
+      } | null;
+      if (!response.ok || !result?.voucher) {
+        setMessage(result?.error ?? "לא ניתן לבטל את השובר כרגע.");
+        const status = result?.status;
+        if (response.status === 409 && status) {
+          setVouchers((current) =>
+            current.map((voucher) =>
+              voucher.voucherCode === voucherCode
+                ? { ...voucher, status }
+                : voucher,
+            ),
+          );
+        }
+        return;
+      }
+      const updated = result.voucher;
+      setVouchers((current) =>
+        current.map((voucher) =>
+          voucher.voucherCode === voucherCode ? updated : voucher,
+        ),
+      );
+      setMessage(`השובר ${voucherCode} בוטל.`);
+    } catch {
+      setMessage("לא ניתן לבטל את השובר כרגע.");
     } finally {
       setBusy(false);
     }
@@ -318,6 +385,7 @@ export default function AdminPage() {
       setNewVoucher({ name: "", phone: "", email: "", amount: "" });
       setNewVoucherErrors({});
       setSearching(true);
+      setPage(1);
       setSearchRefresh((refresh) => refresh + 1);
       setMessage("");
       setCreateVoucherMessage(
@@ -576,6 +644,36 @@ export default function AdminPage() {
                   )}
                 </form>
               </dialog>
+              <div className="admin-view-switch" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "vouchers"}
+                  className={view === "vouchers" ? "active" : ""}
+                  onClick={() => setView("vouchers")}
+                >
+                  שוברים
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "logs"}
+                  className={view === "logs" ? "active" : ""}
+                  onClick={() => setView("logs")}
+                >
+                  יומן פעולות
+                </button>
+              </div>
+              {view === "logs" ? (
+                <AdminLogViewer
+                  onUnauthorized={() => {
+                    setAuthenticated(false);
+                    setView("vouchers");
+                    setMessage("פג תוקף ההתחברות. יש להתחבר מחדש.");
+                  }}
+                />
+              ) : (
+              <>
               <div className="admin-search-form">
                 <FormField
                   id="voucher-search"
@@ -586,6 +684,7 @@ export default function AdminPage() {
                   onChange={(event) => {
                     const value = event.target.value;
                     setSearch(value);
+                    setPage(1);
                     setVouchers([]);
                     setSearching(true);
                     setMessage("");
@@ -628,9 +727,24 @@ export default function AdminPage() {
                       onSendWhatsApp={(voucher) =>
                         void handleSendWhatsApp(voucher.voucherCode)
                       }
+                      onVoid={setVoucherToVoid}
                     />
                   ))}
                 </div>
+              )}
+              {vouchers.length > 0 && (
+                <AdminPagination
+                  page={page}
+                  totalPages={pageInfo.totalPages}
+                  total={pageInfo.total}
+                  disabled={searching}
+                  onChange={(nextPage) => {
+                    setPage(nextPage);
+                    setSearching(true);
+                  }}
+                />
+              )}
+              </>
               )}
             </>
           )}
@@ -642,6 +756,15 @@ export default function AdminPage() {
         onConfirm={(voucher) => {
           setVoucherToRedeem(null);
           void handleRedeem(voucher.voucherCode);
+        }}
+      />
+      <RedeemConfirmationDialog
+        voucher={voucherToVoid}
+        action="void"
+        onCancel={() => setVoucherToVoid(null)}
+        onConfirm={(voucher) => {
+          setVoucherToVoid(null);
+          void handleVoid(voucher.voucherCode);
         }}
       />
     </main>

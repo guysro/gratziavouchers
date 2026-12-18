@@ -18,6 +18,7 @@ import { logEvent, setEventLogCollection } from "../server/eventLog.js";
 import { MongoRateLimitStore } from "../server/mongoRateLimitStore.js";
 import {
   getPossiblyValidCreatedAfter,
+  getVoucherExpiry,
   isVoucherExpired,
 } from "../server/voucherExpiry.js";
 import { createVoucherPdf } from "../server/voucherPdf.js";
@@ -90,7 +91,8 @@ const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 // How long order details are kept so a PayPal webhook can still issue the
 // voucher if the buyer's browser never completed the capture.
 const PENDING_ORDER_TTL_SECONDS = 7 * 24 * 60 * 60;
-const ADMIN_SEARCH_LIMIT = 50;
+const ADMIN_PAGE_SIZE = 20;
+const ADMIN_MAX_PAGE = 10000;
 const VOUCHER_CODE_PATTERN =
   /^GRZ-(?:[A-HJ-NP-Z2-9]{6}|[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})$/;
 const ADMIN_VOUCHER_PROJECTION = {
@@ -105,6 +107,7 @@ const ADMIN_VOUCHER_PROJECTION = {
   source: 1,
   createdAt: 1,
   redeemedAt: 1,
+  voidedAt: 1,
   "whatsapp.status": 1,
 };
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +116,7 @@ const mongoClient = mongoUri ? new MongoClient(mongoUri) : null;
 let vouchersCollection;
 let pendingOrdersCollection;
 let rateLimitsCollection;
+let logsCollection;
 let mongoInitialization;
 
 function getMongoDatabaseName(uri) {
@@ -957,6 +961,7 @@ app.post("/api/admin/vouchers", requireAdmin, async (request, response) => {
         status: voucher.status,
         source: voucher.source,
         createdAt: voucher.createdAt,
+        expiresAt: getVoucherExpiry(voucher.createdAt),
         ...(whatsapp !== "skipped" && { whatsapp: { status: whatsapp } }),
       },
     });
@@ -1067,6 +1072,28 @@ app.get(
   (request, response) => sendVoucherPdf(request, response, false),
 );
 
+/** Adds the voucher's expiry date (from the single expiry rule) for the admin UI. */
+function withExpiry(voucher) {
+  return { ...voucher, expiresAt: getVoucherExpiry(voucher.createdAt) };
+}
+
+/** Parses a 1-based `page` query value; returns null when it is invalid. */
+function parsePage(value) {
+  if (value === undefined || value === "") return 1;
+  if (typeof value !== "string" || !/^\d{1,5}$/.test(value)) return null;
+  const page = Number(value);
+  return page >= 1 && page <= ADMIN_MAX_PAGE ? page : null;
+}
+
+function pageInfo(page, total) {
+  return {
+    page,
+    pageSize: ADMIN_PAGE_SIZE,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE)),
+  };
+}
+
 app.get("/api/admin/vouchers", requireAdmin, async (request, response) => {
   const search =
     typeof request.query.q === "string" ? request.query.q.trim() : "";
@@ -1086,17 +1113,30 @@ app.get("/api/admin/vouchers", requireAdmin, async (request, response) => {
     ];
   }
 
+  const page = parsePage(request.query.page);
+  if (page === null) {
+    return response.status(400).json({ error: "מספר העמוד אינו תקין." });
+  }
+
   try {
-    const vouchers = await vouchersCollection
-      .find(filter, { projection: ADMIN_VOUCHER_PROJECTION })
-      .sort({ createdAt: -1 })
-      .limit(ADMIN_SEARCH_LIMIT)
-      .toArray();
+    const [vouchers, total] = await Promise.all([
+      vouchersCollection
+        .find(filter, { projection: ADMIN_VOUCHER_PROJECTION })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * ADMIN_PAGE_SIZE)
+        .limit(ADMIN_PAGE_SIZE)
+        .toArray(),
+      vouchersCollection.countDocuments(filter),
+    ]);
 
     return response.json({
-      vouchers: vouchers.filter(
-        (voucher) => !isVoucherExpired(voucher.createdAt, now),
-      ),
+      // The query's date cutoff is one day loose (see voucherExpiry.js), so
+      // the exact check runs here. The total can include a few vouchers that
+      // expired within the last day.
+      vouchers: vouchers
+        .filter((voucher) => !isVoucherExpired(voucher.createdAt, now))
+        .map(withExpiry),
+      ...pageInfo(page, total),
     });
   } catch (error) {
     // Successful searches are not logged: they run on every keystroke and
@@ -1115,13 +1155,13 @@ app.patch(
   requireAdmin,
   async (request, response) => {
     const { voucherCode } = request.params;
-    const fail = async (status, reason, error) => {
+    const fail = async (status, reason, error, extra = {}) => {
       await logEvent("admin.voucher.redeem", "failure", {
         voucherCode,
         reason,
         ip: request.ip,
       });
-      return response.status(status).json({ error });
+      return response.status(status).json({ error, ...extra });
     };
     if (!VOUCHER_CODE_PATTERN.test(voucherCode)) {
       return fail(400, "invalid_voucher_code", "קוד השובר אינו תקין.");
@@ -1134,7 +1174,8 @@ app.patch(
       );
       if (!existing) return fail(404, "not_found", "השובר לא נמצא.");
       if (existing.status !== "paid") {
-        return fail(409, "already_redeemed", "השובר כבר מומש.");
+        const { reason, error } = getNotPaidStatusError(existing.status);
+        return fail(409, reason, error, { status: existing.status });
       }
       if (isVoucherExpired(existing.createdAt)) {
         return fail(410, "expired", "תוקף השובר פג.");
@@ -1153,7 +1194,7 @@ app.patch(
         amount: voucher.amount,
         ip: request.ip,
       });
-      return response.json({ voucher });
+      return response.json({ voucher: withExpiry(voucher) });
     } catch (error) {
       await logEvent("admin.voucher.redeem", "failure", {
         voucherCode,
@@ -1167,6 +1208,119 @@ app.patch(
     }
   },
 );
+
+function getNotPaidStatusError(status) {
+  return status === "voided"
+    ? { reason: "voided", error: "השובר בוטל." }
+    : { reason: "already_redeemed", error: "השובר כבר מומש." };
+}
+
+// Cancels a paid voucher, e.g. after the payment was refunded in PayPal. A
+// voided voucher can no longer be redeemed, downloaded or sent on WhatsApp,
+// because all of those require status "paid".
+app.patch(
+  "/api/admin/vouchers/:voucherCode/void",
+  requireAdmin,
+  async (request, response) => {
+    const { voucherCode } = request.params;
+    const fail = async (status, reason, error, extra = {}) => {
+      await logEvent("admin.voucher.void", "failure", {
+        voucherCode,
+        reason,
+        ip: request.ip,
+      });
+      return response.status(status).json({ error, ...extra });
+    };
+    if (!VOUCHER_CODE_PATTERN.test(voucherCode)) {
+      return fail(400, "invalid_voucher_code", "קוד השובר אינו תקין.");
+    }
+
+    try {
+      // Atomic: only a voucher that is still "paid" can be voided.
+      const voucher = await vouchersCollection.findOneAndUpdate(
+        { voucherCode, status: "paid" },
+        { $set: { status: "voided", voidedAt: new Date() } },
+        { projection: ADMIN_VOUCHER_PROJECTION, returnDocument: "after" },
+      );
+      if (!voucher) {
+        const existing = await vouchersCollection.findOne(
+          { voucherCode },
+          { projection: { status: 1 } },
+        );
+        if (!existing) return fail(404, "not_found", "השובר לא נמצא.");
+        const { reason, error } = getNotPaidStatusError(existing.status);
+        return fail(409, reason, error, { status: existing.status });
+      }
+      await logEvent("admin.voucher.void", "success", {
+        voucherCode,
+        amount: voucher.amount,
+        ip: request.ip,
+      });
+      return response.json({ voucher: withExpiry(voucher) });
+    } catch (error) {
+      await logEvent("admin.voucher.void", "failure", {
+        voucherCode,
+        reason: "database_error",
+        error: getErrorTag(error),
+        ip: request.ip,
+      });
+      return response.status(500).json({ error: "לא ניתן לבטל את השובר כרגע." });
+    }
+  },
+);
+
+const LOG_CATEGORIES = new Set(["paypal", "voucher", "whatsapp", "admin", "server"]);
+
+app.get("/api/admin/logs", requireAdmin, async (request, response) => {
+  const { category, outcome, q } = request.query;
+  const filter = {};
+
+  if (category !== undefined && category !== "") {
+    if (typeof category !== "string" || !LOG_CATEGORIES.has(category)) {
+      return response.status(400).json({ error: "סינון לא תקין." });
+    }
+    // Anchored prefix, so the { event, at } index can be used.
+    filter.event = { $regex: `^${category}\\.` };
+  }
+  if (outcome !== undefined && outcome !== "") {
+    if (outcome !== "success" && outcome !== "failure") {
+      return response.status(400).json({ error: "סינון לא תקין." });
+    }
+    filter.outcome = outcome;
+  }
+  if (q !== undefined && q !== "") {
+    if (typeof q !== "string" || q.trim().length > 128) {
+      return response.status(400).json({ error: "החיפוש אינו תקין." });
+    }
+    const term = q.trim();
+    filter.$or = [{ voucherCode: term.toUpperCase() }, { orderId: term }];
+  }
+  const page = parsePage(request.query.page);
+  if (page === null) {
+    return response.status(400).json({ error: "מספר העמוד אינו תקין." });
+  }
+
+  try {
+    const [logs, total] = await Promise.all([
+      logsCollection
+        .find(filter)
+        // _id breaks ties between events logged in the same millisecond, so
+        // pages never overlap or skip entries.
+        .sort({ at: -1, _id: -1 })
+        .skip((page - 1) * ADMIN_PAGE_SIZE)
+        .limit(ADMIN_PAGE_SIZE)
+        .toArray(),
+      logsCollection.countDocuments(filter),
+    ]);
+    return response.json({
+      logs: logs.map(({ _id, ...entry }) => ({ id: String(_id), ...entry })),
+      ...pageInfo(page, total),
+    });
+  } catch (error) {
+    console.error("Admin log query failed.", error?.name ?? "Error");
+    return response.status(500).json({ error: "לא ניתן לטעון את היומן כרגע." });
+  }
+});
 
 app.use("/api", (_request, response) =>
   response.status(404).json({ error: "לא נמצא." }),
@@ -1268,7 +1422,7 @@ async function initializeMongo() {
         );
       setEventLogCollection(logs);
 
-      return { collection, pendingOrders, rateLimits };
+      return { collection, pendingOrders, rateLimits, logs };
     })();
   }
 
@@ -1277,6 +1431,7 @@ async function initializeMongo() {
       collection: vouchersCollection,
       pendingOrders: pendingOrdersCollection,
       rateLimits: rateLimitsCollection,
+      logs: logsCollection,
     } = await mongoInitialization);
   } catch (error) {
     mongoInitialization = undefined;

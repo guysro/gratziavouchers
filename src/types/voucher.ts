@@ -38,10 +38,12 @@ export interface AdminVoucher {
   email: string;
   amount: number;
   currency: string;
-  status: "paid" | "redeemed";
+  status: "paid" | "redeemed" | "voided";
   source?: "admin";
   createdAt: string;
   redeemedAt?: string;
+  voidedAt?: string;
+  expiresAt?: string;
   whatsapp?: { status: WhatsAppStatus };
 }
 

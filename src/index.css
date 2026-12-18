@@ -20,3 +20,11 @@ body {
 .site-footer p {
   margin: 0;
 }
+
+.site-footer p + p {
+  margin-top: 4px;
+}
+
+.site-footer a {
+  color: inherit;
+}
